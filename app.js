@@ -126,6 +126,36 @@ function staleMin(x){return x?(Date.now()-Date.parse(x.u))/60000:1e9}
 async function refreshDB(force){if(busy.db||(!force&&staleMin(D)<1))return;const zk=ZK;busy.db=true;err.db="";renderDBHead();try{const nd=await fetchDB();save(ZONES[zk].cfg.key+"db-data",nd);if(zk===ZK){D=nd;selJ=null;tabDay=null}}catch(e){err.db=(navigator.onLine===false?"Pas de connexion.":"Les prévisions ne répondent pas pour l'instant.")+(D?" Les dernières données restent affichées.":"")}busy.db=false;renderDB();if(zk!==ZK)refreshDB()}
 async function refreshCO(force){if(busy.co||(!force&&staleMin(C)<1))return;busy.co=true;err.co="";renderCOHead();try{C=await fetchCoast();save("co-data",C)}catch(e){err.co=(navigator.onLine===false?"Pas de connexion.":"Les prévisions ne répondent pas pour l'instant.")+(C?" Les dernières données restent affichées.":"")}busy.co=false;renderCO()}
 
+/* ---------- planches ---------- */
+const QV=[
+ {id:"g",n:"5'6 groveler Machado",sh:"5'6 groveler",d:"Petites vagues molles",w:"0,3 à 0,9 m au spot",why:"Le volume et la largeur gardent la vitesse là où une autre planche cale."},
+ {id:"f",n:"6'0 fish thruster",sh:"6'0 fish",d:"Vagues moyennes, sections molles",w:"0,6 à 1,4 m au spot",why:"Passe les sections lentes, tient mieux en thruster qu'un fish twin quand ça pousse."},
+ {id:"t",n:"6'5 round tail twin",sh:"6'5 twin",d:"Longues vagues douces, points",w:"0,8 à 1,6 m au spot",why:"Glisse et file sur un long mur, idéale en pointe comme La Baie."},
+ {id:"p",n:"5'10 fish tail perf",sh:"5'10 perf",d:"Vagues creuses et puissantes",w:"1,2 m et plus au spot",why:"Tient la ligne dans le creux et sur les grosses journées."}];
+function boardSVG(id){const shp={g:"M11 3C17 5 19 16 19 30S18 51 15 54L11 50L7 54C4 51 3 44 3 30S5 5 11 3Z",f:"M11 3C17 6 19 18 19 32S17 50 14 55L11 50L8 55C5 50 3 46 3 32S5 6 11 3Z",
+  t:"M11 2C16 6 18 18 18 33S16 52 11 56C6 52 4 48 4 33S6 6 11 2Z",p:"M11 2C15 7 17 19 17 33S15 50 13 55L11 51L9 55C7 50 5 47 5 33S7 7 11 2Z"}[id];
+  return `<svg viewBox="0 0 22 58" aria-hidden="true"><path d="${shp}" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.5"/><line x1="11" y1="8" x2="11" y2="48" stroke="var(--line)" stroke-width="1"/></svg>`}
+const tri=(x,a,b,c,d,out)=>x<=a?0:x<b?(x-a)/(b-a):x<=c?1:d==null?1:x<d?1-(x-c)/(d-c)*(1-(out||0)):(out||0);
+const EXD={beach:1,reef:.85,point:.7};
+/* h, p : houle au large ; wl : 0 glassy, 1 offshore, 2 side-shore, 3 onshore */
+function pickBoard(s,h,p,wl){
+  let H=h*(s.ex||EXD[s.t]||1);if(p>=13)H*=1.1;if(p<9)H*=.85;
+  const soft=wl===3||p<9,mel=s.st==="mellow",hol=s.st==="hollow";
+  const sc={
+    g:tri(H,.1,.3,.9,1.4,.05)+(soft?.15:0)-(hol&&H>1?.2:0),
+    f:tri(H,.3,.6,1.4,2,.1)+(wl>=2?.1:0)+(hol?.1:0),
+    t:tri(H,.4,.8,1.6,2.2,.1)+(mel?.25:0)-(hol?.3:0),
+    p:tri(H,.7,1.2,2.5,null)+(p>=11?.1:0)+(wl<=1?.1:0)+(hol?.15:0)-(wl===3?.15:0)-(mel?.1:0)};
+  const order=QV.map(b=>[b,sc[b.id]]).sort((x,y)=>y[1]-x[1]);const b=order[0][0],alt=order[1][0],Hs=fmt(r1(H));
+  const why={g:`petit et mou, environ ${Hs} m au spot${soft?" avec "+(wl===3?"du vent onshore":"une houle courte"):""} : le groveler garde la vitesse`,
+    f:`environ ${Hs} m au spot${wl>=2?", surface un peu agitée":""} : le fish passe les sections molles et reste joueur`,
+    t:`longue vague ${mel?"douce ":""}d'environ ${Hs} m au spot : le twin glisse et file sur le mur`,
+    p:`${hol?"vague creuse et puissante":"vague qui a de la puissance"}, environ ${Hs} m au spot${p>=11?` à ${p} s`:""} : il faut la 5'10 pour tenir la ligne`}[b.id];
+  return {b,alt,H,why:H>2.6?why+". C'est gros : seulement si tu es à l'aise":why}}
+function boardBlock(s,c,wl){if(!c)return "";const r=pickBoard(s,c[0],c[1],wl);
+  return `<div class="board">${boardSVG(r.b.id)}<div><span class="eyebrow">Planche</span><br><b>${r.b.n}</b></div><p>${r.why.replace(/^./,x=>x.toUpperCase())}. Plan B : ${r.alt.sh}.</p></div>`}
+function renderQuiver(){const el=$("quiver");if(el)el.innerHTML=QV.map(b=>`<div class="qb"><div class="hd">${boardSVG(b.id)}<div><b>${b.n}</b><small>${b.d}</small></div></div><span class="w">${b.w}</span><p>${b.why}</p></div>`).join("")}
+
 /* ---------- vue Dar Bouazza ---------- */
 function nowJ(F,back){if(!F)return -1;const n=ms(nowLocal())-(back||30)*60000;const j=F.t.findIndex(t=>ms(t)>=n);return j<0?F.t.length-1:j}
 const hh=(F,j)=>parseInt(F.t[j].slice(11,13),10)+"h";
@@ -159,11 +189,12 @@ function renderDB(){
     hero.innerHTML=`<div class="row"><div style="min-width:0"><span class="eyebrow">Spot à cibler</span><h3 style="margin-top:6px">${top.s.n}</h3><div class="when">${dayLabel(D.t[j].slice(0,10))} à ${hh(D,j)} · ${TN[top.s.t]} · ${top.s.lv}</div></div><div style="text-align:right"><div class="big">${fmt(top.v)}<small>/10</small></div><span class="pill" style="--sc:var(${L[2]})">${L[1]}</span></div></div>
     ${(()=>{const [lo,hi]=rgD(top.s.id,j),cf=conf(lo,hi,D.t[j]),c=cOf(top.s.id,j);const div=[];if(c&&c[11]-c[10]>=8)div.push(`vent ${c[10]} à ${c[11]} km/h selon les modèles`);if(c&&c[9]-c[8]>=.6)div.push(`houle ${fmt(c[8])} à ${fmt(c[9])} m`);const bb=bias(top.s.id);
       return `<div class="conf c${cf}"><b>Fiabilité ${CONF[cf]}</b> · entre ${fmt(lo)} et ${fmt(hi)} selon les modèles${div.length?" ("+div.join(", ")+")":cf===2?", ils sont d'accord":""}${bb?` · ajusté de ${bb>0?"+":""}${fmt(r1(bb))} d'après tes retours`:""}</div>`})()}
+    ${boardBlock(top.s,cOf(top.s.id,j),D.s[top.s.id][j][1])}
     <ul class="why">${reasons(top.s,j).map(([k,t])=>`<li><i class="${k}">${k==="ok"?"✓":k==="ko"?"✕":"~"}</i><span>${t}</span></li>`).join("")}</ul>
     ${ms(D.t[j])<=ms(nowLocal())+3600000?`<div class="fb" id="fb"><span>Tu y étais ? C'était comment à ${top.s.n} ?</span><div>${[["Nul",1],["Moyen",4],["Bon",6],["Très bon",8],["Épique",10]].map(([l,x])=>`<button type="button" data-v="${x}">${l}</button>`).join("")}</div></div>`:""}
     ${top.v<3?`<p class="tip">Aucun spot ne marche vraiment à ce moment. Regarde les meilleurs créneaux plus bas.</p>`:R[1]?`<p class="tip">Plan B : <b>${R[1].s.n}</b> ${fmt(R[1].v)}/10.</p>`:""}`;
     const fbEl=$("fb");if(fbEl)fbEl.querySelectorAll("button").forEach(b=>b.onclick=()=>{const raw=D.s[top.s.id][j][0];rate(top.s.id,D.t[j],raw,+b.dataset.v);const bb=bias(top.s.id);fbEl.innerHTML=`<span>Merci. ${top.s.n} est maintenant ajusté de ${bb>0?"+":""}${fmt(r1(bb))} d'après tes ${FB.filter(f=>f.id===top.s.id).length} retour(s).</span>`;setTimeout(renderDB,2500)});
-    rank.innerHTML=R.map((x,i)=>{const l=lab(x.v);return `<button type="button" data-id="${x.s.id}" aria-current="${i===0}" style="--sc:var(${l[2]})"><span class="n">${i+1}</span><span class="nm">${x.s.n}<small>${l[1]} · ${WLN[x.wl]}</small></span><span class="bar"><i style="width:${Math.max(3,x.v*10)}%"></i></span><span class="v">${fmt(x.v)}</span></button>`}).join("");
+    rank.innerHTML=R.map((x,i)=>{const l=lab(x.v);return `<button type="button" data-id="${x.s.id}" aria-current="${i===0}" style="--sc:var(${l[2]})"><span class="n">${i+1}</span><span class="nm">${x.s.n}<small>${l[1]} · ${WLN[x.wl]}${(()=>{const c=cOf(x.s.id,j);return c?` · ${pickBoard(x.s,c[0],c[1],x.wl).b.sh}`:""})()}</small></span><span class="bar"><i style="width:${Math.max(3,x.v*10)}%"></i></span><span class="v">${fmt(x.v)}</span></button>`}).join("");
     rank.querySelectorAll("button").forEach(b=>b.onclick=()=>{const el=$("card-"+b.dataset.id);if(el)el.scrollIntoView({behavior:smooth(),block:"center"})});
     const c=cOf(top.s.id,j);conds.innerHTML=c?`<div class="tile"><span class="eyebrow">Houle au large</span><div class="val">${fmt(c[0])} <small>m</small> · ${c[1]} <small>s</small></div><p>de ${dl(c[2])} (${c[2]}°)</p></div>
       <div class="tile"><span class="eyebrow">Vent</span><div class="val">${c[3]} <small>km/h</small> · ${dl(c[4])}</div><p>rafales ${c[5]} km/h · offshore à ${top.s.n} : ${top.s.o[2]}</p></div>
@@ -171,7 +202,7 @@ function renderDB(){
   const n=ms(nowLocal())-30*60000;
   $("days").innerHTML=daysOf(D).slice(0,4).map(d=>{let b=null;D.t.forEach((t,jj)=>{if(t.slice(0,10)!==d||ms(t)<n)return;DBS.forEach(s=>{const x=scD(s.id,jj);if(x!=null&&(!b||x>b.v))b={v:x,s,j:jj}})});
     if(!b)return `<div class="day" style="--sc:var(--line)"><span class="dn">${dayLabel(d)}</span><b>—</b><span>plus de créneau de jour</span></div>`;const l=lab(b.v);
-    return `<button class="day" type="button" data-j="${b.j}" style="--sc:var(${l[2]})"><span class="dn">${dayLabel(d)}</span><b>${b.s.n}</b><span>${hh(D,b.j)} · ${fmt(b.v)}/10 · ${l[1]}</span></button>`}).join("");
+    return `<button class="day" type="button" data-j="${b.j}" style="--sc:var(${l[2]})"><span class="dn">${dayLabel(d)}</span><b>${b.s.n}</b><span>${hh(D,b.j)} · ${fmt(b.v)}/10 · ${l[1]}</span>${(()=>{const c=cOf(b.s.id,b.j);return c?`<span>${pickBoard(b.s,c[0],c[1],D.s[b.s.id][b.j][1]).b.sh}</span>`:""})()}</button>`}).join("");
   $("days").querySelectorAll("button[data-j]").forEach(b=>b.onclick=()=>{selJ=+b.dataset.j;tabDay=D.t[selJ].slice(0,10);renderDB();window.scrollTo({top:0,behavior:smooth()})});
   renderGrid();
 }
@@ -186,7 +217,7 @@ function renderGrid(){const g=$("grid"),tb=$("dtabs");$("legend").innerHTML=SCL.
   h+=`<tr><th class="rowh" scope="row" style="font:500 10.5px var(--mono);color:var(--muted)">Coefficient</th>${js.map(j=>{const c=D.c[j];return `<th>${c&&c[13]!=null?c[13]:""}</th>`}).join("")}</tr>`;
   h+=`<tr><th class="rowh" scope="row" style="font:500 10.5px var(--mono);color:var(--muted)">Houle · vent</th>${js.map(j=>{const c=D.c[j];return `<th>${c?fmt(c[0])+" m<br>"+c[3]+"<br>"+dirName(c[4]):""}</th>`}).join("")}</tr>`;
   g.innerHTML=h;g.querySelectorAll("button[data-j]").forEach(b=>b.onclick=()=>{selJ=+b.dataset.j;renderDB();$("hero").scrollIntoView({behavior:smooth(),block:"start"})})}
-function renderCardsDB(){$("cards-db").innerHTML=DBS.map(s=>`<article class="card t-${s.t}" id="card-${s.id}"><span class="ty">${TN[s.t]}</span><div><h3>${s.n}</h3><p class="d">${s.d}${s.al?" · "+s.al:""}</p></div><p class="pf">${s.pf}</p>
+function renderCardsDB(){renderQuiver();$("cards-db").innerHTML=DBS.map(s=>`<article class="card t-${s.t}" id="card-${s.id}"><span class="ty">${TN[s.t]}</span><div><h3>${s.n}</h3><p class="d">${s.d}${s.al?" · "+s.al:""}</p></div><p class="pf">${s.pf}</p>
   <dl><dt>Vent offshore</dt><dd class="off">${s.o[2]}</dd><dt>Marée</dt><dd>${s.tt}</dd><dt>Houle au large</dt><dd>${fmt(s.sz[0])} – ${fmt(s.sz[1])} m, nord-ouest</dd><dt>Période</dt><dd>${s.p[0]} – ${s.p[1]} s</dd><dt>Niveau</dt><dd>${s.lv}</dd></dl>
   <p class="hz">${s.hz}</p>${s.note?`<p class="note">${s.note}</p>`:""}</article>`).join("")}
 
@@ -206,7 +237,7 @@ function renderCO(){renderCOHead();const tb=$("ctabs"),el=$("rcs");
     if(!ranked.length){html+=`<div class="rc"><span class="rn">${rn}</span><p class="alt">Plus de créneau de jour. Regarde demain.</p><div class="meter"></div></div>`;return}
     const top=ranked[0],L=lab(top.b.sc);
     html+=`<button class="rc" type="button" data-r="${k}" aria-expanded="${openReg===k}" style="--sc:var(${L[2]})"><div class="tp"><div style="min-width:0"><span class="rn">${rn}</span><h3>${top.s.n}</h3><div class="wh">${dayLabel(C.t[top.b.j].slice(0,10)).toLowerCase()} à ${hh(C,top.b.j)} · fiabilité ${CONF[top.b.cf]}</div></div><div class="scr"><b>${fmt(top.b.sc)}<small>/10</small></b><span class="pill">${L[1]}</span></div></div>
-      <div class="cond">${condHTML(top.b.r)}</div>${ranked[1]?`<p class="alt">Ensuite : ${ranked.slice(1,3).map(a=>`<b>${a.s.n}</b> ${fmt(a.b.sc)}`).join(" · ")}</p>`:""}<div class="meter"><i style="width:${Math.max(3,top.b.sc*10)}%"></i></div></button>`;
+      <div class="cond">${condHTML(top.b.r)}</div><p class="alt">Planche : <b>${pickBoard(top.s,top.b.r[0],top.b.r[1],top.b.r[9]).b.n}</b></p>${ranked[1]?`<p class="alt">Ensuite : ${ranked.slice(1,3).map(a=>`<b>${a.s.n}</b> ${fmt(a.b.sc)}`).join(" · ")}</p>`:""}<div class="meter"><i style="width:${Math.max(3,top.b.sc*10)}%"></i></div></button>`;
     if(openReg===k)html+=`<div class="rdet">${ranked.map(x=>{const l=lab(x.b.sc);return `<button type="button" style="--sc:var(${l[2]})"><span class="nm">${x.s.n}<small>${TN[x.s.t]} · offshore ${x.s.o[2]} · ${x.s.tt.toLowerCase()}</small></span><span class="ph">${hh(C,x.b.j)}</span><span class="v">${fmt(x.b.sc)}</span></button>`}).join("")}</div>`});
   el.innerHTML=html;el.querySelectorAll(".rc[data-r]").forEach(b=>b.onclick=()=>{openReg=openReg===b.dataset.r?null:b.dataset.r;renderCO()})}
 
